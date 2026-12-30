@@ -10,7 +10,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
  *  - Stored credentials and session jars are AES-256-GCM encrypted blobs
  *    (SESSION_ENCRYPTION_KEY, 32-byte base64), httpOnly cookies on web/app.
  *    Never plaintext, never logged. Phase 1 moves the credential blob to
- *    the EdusolsCredential DB row keyed by our OTP account.
+ *    the EdusolsCredential DB row keyed by the user's app account
+ *    (username = enrollment/teacher ID; see prisma/schema.prisma).
  *  - Sessions use a sliding window: the keeper (lib/edusols/keeper.ts)
  *    probes Edusols and extends expiry while the upstream session lives,
  *    capped at SESSION_MAX_MS from first issue. Edusols may still expire

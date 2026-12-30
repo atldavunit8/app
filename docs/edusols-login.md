@@ -48,8 +48,10 @@ This scrape is a fallback only. Preferred integration tiers, in order:
   32-byte base64; `lib/edusols/session.ts`). The UI shows the risk warning
   first: anyone with this unlocked device/browser profile could use the saved
   login until **Logout** (`POST /api/edusols/logout` clears session +
-  credentials immediately) or 30 days pass. Phase 1 moves the blob to the
-  account-linked `EdusolsCredential` DB row once OTP auth lands.
+  credentials immediately) or 30 days pass. Phase 1 captures the Edusols
+  login at onboarding into the account-linked `EdusolsCredential` DB row
+  under the unified app login (username/password — decision D8 in
+  `PROJECT-REPORT.md`; no OTP).
 - **Sessions:** the Edusols session cookie jar is likewise AES-256-GCM
   encrypted (`edu_session`, httpOnly) with a **sliding 24h window, hard cap
   30 days from issue**. The keeper (next section) probes Edusols and extends
@@ -58,8 +60,8 @@ This scrape is a fallback only. Preferred integration tiers, in order:
 - School is always `DAVUT8` — not user-selectable.
 - All reads go through `lib/edusols/client.ts` (`EdusolsClient` interface) so a
   future API/export backend can replace the scraper without UI changes.
-- Writes (fee payment, marks/attendance entry) stay deep-linked to Edusols
-  until a ledger-safe path exists. No Razorpay before that.
+- Writes stay in Edusols: fee payment opens Edusols in an in-app WebView
+  (browser fallback) — no separate collection/Razorpay in v1.
 
 ## Session keeper & HTML-drift monitor
 

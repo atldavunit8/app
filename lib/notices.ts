@@ -3,6 +3,8 @@
  * Targeting, scheduling, push delivery, read receipts and urgent acks.
  * DB-backed implementation lands with Phase 1 (prisma/schema.prisma: Notice,
  * NoticeRead); this module holds the shared types + targeting rules.
+ * Notices are NEVER deleted. `expiresAt` is a display flag only: expired
+ * notices leave the live list but stay in the archive forever.
  */
 
 export type NoticeAudience =

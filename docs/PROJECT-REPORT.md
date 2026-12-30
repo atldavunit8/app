@@ -104,10 +104,10 @@ of these directly (§5.1).
 ### Non-goals (v1)
 
 - Replacing Edusols (no migration of fees/marks/attendance source data).
-- In-app fee payment until a ledger-safe API/export path is confirmed
-  (then Razorpay behind the same interface).
+- Collecting fee payments in-app. Fees stay inside Edusols, shown in an
+  in-app WebView (browser fallback); no separate gateway in v1.
 - Multi-school launch — data model supports it, rollout is Unit-VIII first.
-- Automated captcha solving or credential storage of any kind (§7).
+- Automated captcha solving (§7).
 
 ## 4. Key decisions (recorded)
 
@@ -118,14 +118,18 @@ of these directly (§5.1).
 | D3 | Android + iOS day 1 via Capacitor wrapper on hosted Next.js | One codebase ships to both stores; PWA alone cannot ship to iOS or guarantee push |
 | D4 | "Everything at once" MVP, built in internal phases, launched together after a parallel-run period | Avoids re-training users twice; phases below are build order, not launch splits |
 | D5 | Notices native to this app + DB; Edusols data read-only via bridge | Push/receipts must never depend on an Edusols session or captcha |
-| D6 | **Opt-in** encrypted credential vault (risk warning shown) + sliding keeper sessions (24h window, 30d cap); passwords never logged/plaintext | Convenience with disclosed device-access risk; Logout clears instantly; keeper minimises logins/captcha friction |
+| D6 | **Opt-in** encrypted credential vault (risk warning shown) + sliding keeper sessions (24h window, 30d cap); passwords never logged/plaintext | Convenience with disclosed device-access risk; Logout clears instantly; keeper minimises logins/captcha friction; at onboarding the Edusols login is stored into the account vault (D8) |
+| D7 | Production hosting on **Cloudflare** (Workers Paid, $5/mo ceiling; zone already in the school account) | Cheapest credible option ($0 start vs ~₹6,000/mo VPS); domain already controlled there; Docker remains the local-dev shape |
+| D8 | **Unified login:** separate app username/password (enrollment ID / teacher ID), auto-generated initial password with forced change, email reset; Edusols credentials stored at onboarding in the account vault. **No OTP** | One account per person (parent app accounts distinct from student app accounts, both bridging to the student Edusols login — parents have no separate Edusols login); reset/alerts via Resend + Brevo email |
 
 ## 5. Functional scope
 
 ### 5.1 Notices (WhatsApp replacement) — core module
 
-- Compose with title, body, optional attachment (S3), priority
-  (`normal`/`urgent`), scheduling, expiry.
+- Compose with title, body, optional attachment (B2), priority
+  (`normal`/`urgent`), scheduling, expiry flag. Notices are **never
+  deleted** — expiry only removes them from the live list; they remain in
+  the archive.
 - Targeting: whole school, class, section, house, staff-only, or
   parents-of-class (`lib/notices.ts` — `NoticeAudience`, validated targets).
 - Delivery: in-app inbox + push (FCM Android / APNs iOS via Capacitor).
@@ -139,7 +143,8 @@ of these directly (§5.1).
 One interface — `EdusolsClient` in `lib/edusols/client.ts` — with three
 implementation tiers (§6). Reads: profile, fee dues, attendance, report
 card, timetable. Every screen keeps a visible "Open in Edusols" fallback;
-writes/payments deep-link out until ledger-safe.
+fee payment opens Edusols inside an in-app WebView (browser fallback),
+not a separate gateway.
 
 ### 5.3 Public website / CMS
 
@@ -157,15 +162,18 @@ archive, certificates/TC requests, student ID card view, bus-route info.
 ### 5.5 Roles
 
 Principal/Admin, Office, Accountant, Teacher, Student, Parent (multi-child
-switching). Our layer authenticates by OTP; Edusols credentials are used
-only to establish the bridge session (§7).
+switching). Our layer uses one unified username/password login (D8):
+username is the enrollment ID (student/parent) or teacher ID, initial
+password auto-generated and forced to change, reset by email. Edusols
+credentials are captured at onboarding into the account vault and used
+only to establish/refresh the bridge session (§7).
 
 ## 6. Integration strategy — three tiers
 
 | Tier | Mechanism | Status |
 |---|---|---|
 | 1. Official API / SSO | Vendor-provided endpoints/keys for institute `DAVUT8` | **Not reachable by email** (draft archived in `docs/stale/vendor-email.md`); only via school office if revisited |
-| 2. Exports + deep links | Scheduled CSV/Excel from Edusols admin synced into our DB; writes/payments deep-link to Edusols | School-approved; schema ready |
+| 2. Exports + WebView | Scheduled CSV/Excel from Edusols admin synced into our DB; fee payment inside Edusols via in-app WebView | School-approved; schema ready |
 | 3. Live scrape (fallback) | Backend-for-frontend reproduces the public web login (hashes + human captcha), then read-only HTML parsing with cache | Scaffolded (`lib/edusols/*`); **school permission obtained**, student test login in hand; post-login routes unmapped pending spike |
 
 Tier selection per data domain is independent: e.g. roster via export (Tier 2)
@@ -193,11 +201,12 @@ Implemented in `lib/edusols/login.ts` + `captcha.ts`; routes
 
 - **Passwords:** never logged, never plaintext, never sent to analytics.
   In memory for one login request (hash computation + Edusols' `trim`).
-- **Opt-in credential vault:** "Remember me" (default OFF, risk warning
-  shown in `/portal`) stores credentials AES-256-GCM encrypted
-  (`edu_credentials` httpOnly cookie, 30d; Phase 1: `EdusolsCredential`
-  DB row). Anyone with the unlocked device/browser profile could use the
-  saved login until **Logout** clears session + credentials instantly.
+- **Credential vault:** "Remember me" (default OFF, risk warning shown in
+  `/portal`) stores credentials AES-256-GCM encrypted (`edu_credentials`
+  httpOnly cookie, 30d). Phase 1 (D8) captures the Edusols login at
+  onboarding into the account-linked `EdusolsCredential` DB row. Anyone
+  with the unlocked device/browser profile could use the saved login
+  until **Logout** clears session + credentials instantly.
 - **Sessions & keeper:** Edusols cookie jars AES-256-GCM encrypted
   (`SESSION_ENCRYPTION_KEY`), sliding 24h window capped at 30d. The keeper
   (`lib/edusols/keeper.ts`, `POST /api/edusols/refresh`) probes upstream,
@@ -206,11 +215,14 @@ Implemented in `lib/edusols/login.ts` + `captcha.ts`; routes
 - **Drift monitor:** protected `GET /api/edusols/monitor` (Bearer
   `MONITOR_TOKEN`, disabled when unset) fingerprints semantic login-page
   markers vs. `lib/edusols/monitor-baseline.json` (rotating values excluded
-  → no reload false-positives); alerts via `ALERT_WEBHOOK_URL` only on
-  `drift`/`broken`, never on transient `unknown`.
+  → no reload false-positives); alerts emailed via Resend/Brevo
+  (`lib/notify.ts`, `ALERT_EMAIL_TO`) only on `drift`/`broken`, never on
+  transient `unknown`.
 - **Captcha:** human-solved every login. No automation, no solving services —
   this is both an ethical line and a lockout-avoidance measure.
-- **App auth:** OTP for our layer; role-based access (admin/office/accounts/
+- **App auth:** unified username/password (D8) — enrollment/teacher ID as
+  username, auto-generated initial password with forced change, email
+  reset (Resend + Brevo); role-based access (admin/office/accounts/
   teacher/student/parent) enforced server-side (Phase 1).
 - **Data protection:** student data is sensitive personal data under India's
   DPDP Act — minimise collection, encrypt at rest, role-gate PII, keep an
@@ -222,10 +234,12 @@ Implemented in `lib/edusols/login.ts` + `captcha.ts`; routes
 
 ## 8. Technical architecture
 
-**Stack:** Next.js (App Router, TypeScript) + PostgreSQL (Prisma 7) hosted
-as a standalone Node server (Docker), wrapped by **Capacitor** for
-Android/iOS. Cheerio for HTML parsing; Zod for request validation;
-S3-compatible storage for attachments/media; FCM/APNs push.
+**Stack:** Next.js (App Router, TypeScript) on **Cloudflare Workers**
+(OpenNext adapter; Docker standalone remains the local-dev shape) +
+Cloudflare D1 (Prisma 7 + `@prisma/adapter-d1`, SQLite dialect), wrapped by
+**Capacitor** for Android/iOS. Cheerio for HTML parsing; Zod for request
+validation; Backblaze B2 (S3-compatible) storage for attachments/media;
+FCM/APNs push; Resend + Brevo email.
 
 ```
 ┌──────────────┐   ┌───────────────────────────────┐   ┌──────────────┐
@@ -246,12 +260,13 @@ S3-compatible storage for attachments/media; FCM/APNs push.
 superseded docs in `docs/stale/`) · `scripts/` (monitor baseline generator) ·
 `tests/` fixture tests.
 
-**Data model** (`prisma/schema.prisma`): `User` (roles, OTP phone),
+**Data model** (`prisma/schema.prisma`): `User` (roles, username=enrollment/teacher ID, email, password hash,
+must-change flag),
 `Student` + `StudentGuardian` (multi-child parents), `Notice` + `NoticeRead`
 (receipts/acks), `CmsPage`, `Device` (push tokens), `EdusolsSession`
 (encrypted jars). Validated with `prisma validate` in the scaffold.
 
-**Build/run:** `docker-compose.yml` (Postgres + app), standalone
+**Build/run:** `docker-compose.yml` (local dev only; production DB is Cloudflare D1), standalone
 `Dockerfile`, `capacitor.config.ts` (`org.atldavunit8.app` on the controlled
 domain `atldavunit8.org` — confirm branding with school before store
 submission).
@@ -274,10 +289,10 @@ submission).
 
 ### Phase 1 — Core build
 
-OTP auth + roles; roster sync from exports; notice composer with targeting,
+Unified app auth (D8) + roles; roster sync from exports; notice composer with targeting,
 scheduling, attachments, receipts/acks and push (FCM/APNs sending);
 Prisma persistence for notices (replacing the scaffold in-memory store);
-DB driver adapter for Prisma 7 runtime; S3 wiring.
+DB driver adapter for Prisma 7 runtime (@prisma/adapter-d1 on Cloudflare D1); B2 wiring.
 
 ### Phase 2 — Content & portals
 
@@ -334,15 +349,16 @@ redirect from it can be assumed — it remains an outbound reference only.
    directly. Remaining: parent + teacher test logins (one student login in hand).
 2. Which `user_type` do parent logins use on this institute's Edusols
    (`student` assumed in the portal form; confirm in spike).
-3. Store identity: appId `org.atldavunit8.app`, production domain
-   `app.atldavunit8.org` (controlled domain `atldavunit8.org`) — confirm
-   final branding with the school. `davunit8.org` is not controlled by
-   this project and must not be assumed for hosting/redirects.
-4. Hosting provider for `app.atldavunit8.org` (domain control confirmed;
-   hosting TBD).
-5. OTP provider for app login (env hooks stubbed: `OTP_TWILIO_*`).
-6. Whether fee payment may ever move in-app (only via a ledger-safe vendor
-   path; Razorpay env stubbed, disabled until then).
+3. ✅ appId `org.atldavunit8.app` confirmed; app name/icon/branding still
+   pending with the school. `davunit8.org` is not controlled by this
+   project and must not be assumed for hosting/redirects.
+4. ✅ Hosting: **Cloudflare** (Workers Paid $5/mo ceiling; zone already in
+   the school account). All accounts to be held in the school's name.
+5. ✅ Auth: unified username/password, no OTP (D8) — initial password
+   auto-generated + forced change, reset by email (Resend + Brevo).
+   Open detail: roster must supply emails for reset (confirm in spike).
+6. ✅ Fees stay inside Edusols via in-app WebView (browser fallback);
+   no in-app collection / Razorpay in v1.
 
 ## Appendix A — Implemented API surface (scaffold)
 

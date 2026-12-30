@@ -2,63 +2,56 @@
 // School-approved Edusols exports are the seed source; Edusols stays the
 // system of record for fees/marks/attendance until an API path exists.
 // Multi-school-ready: every tenant row carries schoolCode (default DAVUT8).
+// Production DB is Cloudflare D1 (SQLite dialect) via @prisma/adapter-d1;
+// local dev/CLI uses a file SQLite DATABASE_URL (see prisma.config.ts).
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   // Prisma 7: connection URL lives in prisma.config.ts (datasource.url),
-  // not in the schema file.
+  // not in the schema file. Production runtime binds Cloudflare D1 via
+  // @prisma/adapter-d1 (Phase 1) — no postgres/Hyperdrive.
 }
 
-enum Role {
-  ADMIN
-  OFFICE
-  ACCOUNTANT
-  TEACHER
-  STUDENT
-  PARENT
-}
-
-enum NoticeAudience {
-  SCHOOL
-  CLASS
-  SECTION
-  HOUSE
-  STAFF
-  PARENTS_OF_CLASS
-}
+// No Prisma enums: SQLite (Cloudflare D1) has none. Valid values are
+// enforced in app code (lib/notices.ts):
+//   role     ∈ ADMIN | OFFICE | ACCOUNTANT | TEACHER | STUDENT | PARENT
+//   audience ∈ SCHOOL | CLASS | SECTION | HOUSE | STAFF | PARENTS_OF_CLASS
 
 model User {
-  id          String   @id @default(cuid())
-  schoolCode  String   @default("DAVUT8")
-  phone       String   @unique // OTP login for OUR layer (not Edusols password)
-  name        String
-  role        Role
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  students    StudentGuardian[]
-  noticesSent Notice[] @relation("NoticeAuthor")
-  devices     Device[]
+  id                 String            @id @default(cuid())
+  schoolCode         String            @default("DAVUT8")
+  username           String            @unique // app login: enrollment ID (student/parent) or teacher ID
+  email              String?           @unique // password reset + transactional mail (roster-supplied)
+  passwordHash       String? // Phase 1: argon2/bcrypt hash of the APP password (never Edusols')
+  mustChangePassword Boolean           @default(true) // initial password is auto-generated
+  name               String
+  role               String // ADMIN|OFFICE|ACCOUNTANT|TEACHER|STUDENT|PARENT
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  students           StudentGuardian[]
+  noticesSent        Notice[]          @relation("NoticeAuthor")
+  devices            Device[]
 
   @@index([schoolCode, role])
 }
 
 model Student {
-  id           String   @id @default(cuid())
-  schoolCode   String   @default("DAVUT8")
-  admissionNo  String   @unique // Edusols username for parents
-  name         String
-  className    String   // e.g. "VIII"
-  section      String?
-  house        String?
-  edusolsRef   String? // opaque id from export/API sync, when available
-  guardians    StudentGuardian[]
-  noticeReads  NoticeRead[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id          String            @id @default(cuid())
+  schoolCode  String            @default("DAVUT8")
+  admissionNo String            @unique // Edusols username for parents
+  name        String
+  className   String // e.g. "VIII"
+  section     String?
+  house       String?
+  edusolsRef  String? // opaque id from export/API sync, when available
+  guardians   StudentGuardian[]
+  noticeReads NoticeRead[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 
   @@index([schoolCode, className, section])
 }
@@ -73,57 +66,57 @@ model StudentGuardian {
 }
 
 model Notice {
-  id          String         @id @default(cuid())
-  schoolCode  String         @default("DAVUT8")
-  title       String
-  body        String
+  id            String       @id @default(cuid())
+  schoolCode    String       @default("DAVUT8")
+  title         String
+  body          String
   attachmentUrl String?
-  priority    String         @default("normal") // normal | urgent (urgent = ack required)
-  audience    NoticeAudience
-  className   String?
-  section     String?
-  house       String?
-  expiresAt   DateTime?
-  scheduledAt DateTime?
-  sentAt      DateTime?
-  authorId    String
-  author      User           @relation("NoticeAuthor", fields: [authorId], references: [id])
-  reads       NoticeRead[]
-  createdAt   DateTime       @default(now())
+  priority      String       @default("normal") // normal | urgent (urgent = ack required)
+  audience      String // SCHOOL|CLASS|SECTION|HOUSE|STAFF|PARENTS_OF_CLASS
+  className     String?
+  section       String?
+  house         String?
+  expiresAt     DateTime? // flag only: hides from live list; notice is NEVER deleted (archive)
+  scheduledAt   DateTime?
+  sentAt        DateTime?
+  authorId      String
+  author        User         @relation("NoticeAuthor", fields: [authorId], references: [id])
+  reads         NoticeRead[]
+  createdAt     DateTime     @default(now())
 
   @@index([schoolCode, audience, className, section])
 }
 
 model NoticeRead {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   noticeId  String
   studentId String?
   userId    String?
-  readAt    DateTime @default(now())
+  readAt    DateTime  @default(now())
   ackedAt   DateTime?
-  notice    Notice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
-  student   Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  notice    Notice    @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  student   Student?  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@unique([noticeId, studentId])
   @@unique([noticeId, userId])
 }
 
 model CmsPage {
-  id          String   @id @default(cuid())
-  schoolCode  String   @default("DAVUT8")
-  slug        String   @unique
-  title       String
-  body        String   // markdown/HTML from admin editor
-  published   Boolean  @default(false)
-  updatedAt   DateTime @updatedAt
-  createdAt   DateTime @default(now())
+  id         String   @id @default(cuid())
+  schoolCode String   @default("DAVUT8")
+  slug       String   @unique
+  title      String
+  body       String // markdown/HTML from admin editor
+  published  Boolean  @default(false)
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
 }
 
 model Device {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  platform  String   // android | ios | web
+  platform  String // android | ios | web
   pushToken String   @unique
   createdAt DateTime @default(now())
 }
@@ -137,14 +130,13 @@ model EdusolsSession {
   updatedAt    DateTime @updatedAt
 }
 
-/// Account-linked credential vault (Phase 1, once OTP auth lands): opt-in
-/// remembered Edusols credentials as an AES-256-GCM blob with the risk
-/// warning shown in /portal. Until then the encrypted httpOnly cookie
-/// (edu_credentials, 30d) is the vault. NEVER plaintext. See
-/// lib/edusols/session.ts (StoredCredentials).
+/// Account-linked credential vault (Phase 1): Edusols credentials captured
+/// at onboarding, stored as an AES-256-GCM blob with the risk warning shown.
+/// Until app accounts land, the encrypted httpOnly cookie (edu_credentials,
+/// 30d) is the vault. NEVER plaintext. See lib/edusols/session.ts.
 model EdusolsCredential {
-  userId         String   @id
-  encryptedBlob  String
-  expiresAt      DateTime
-  updatedAt      DateTime @updatedAt
+  userId        String   @id
+  encryptedBlob String
+  expiresAt     DateTime
+  updatedAt     DateTime @updatedAt
 }

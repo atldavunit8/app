@@ -5,8 +5,8 @@ WhatsApp as the notice medium, gives parents/students/teachers one modern UI
 over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
 
 - **Edusols stays the system of record.** This app is a new UI + native
-  notices/push + rebuilt public site. Fees/entry stay in Edusols (deep link)
-  until a ledger-safe path exists.
+  notices/push + rebuilt public site. Fees/entry stay inside Edusols,
+  opened in an in-app WebView (browser fallback) — no in-app collection.
 - **School is fixed to Unit-VIII** (`DAVUT8`) for the Edusols bridge — never
   user-selectable. Schema is multi-school-ready (`schoolCode`, default `DAVUT8`).
 - **Platforms day 1:** hosted Next.js web app wrapped with Capacitor for the
@@ -19,7 +19,7 @@ over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
 - **No public Edusols API exists** (verified) — integration tiers:
   1. Official API/SSO (vendor email **not possible** — archived in
      `docs/stale/vendor-email.md`; Tier 1 only via school office if revisited)
-  2. School-approved exports + deep links
+  2. School-approved exports + Edusols WebView for payments
   3. Live web-session scrape (`docs/edusols-login.md`) — human-solved captcha;
      **school permission obtained**, one student test login available.
      Credentials are stored only opt-in, AES-256-GCM encrypted, with the
@@ -28,7 +28,9 @@ over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
 Original plan (superseded): `docs/stale/plan.md` · Login mechanics:
 `docs/edusols-login.md` · **Detailed project report: `docs/PROJECT-REPORT.md`**
 (background, verified current-state inventory, 3-tier integration strategy,
-security/DPDP, delivery phases, risks).
+security/DPDP, delivery phases, risks) · **DPR (sanction/finance draft):
+`docs/DPR.md`** (budget ₹1,70,000 Year-1 on Cloudflare hosting, phase gates,
+tranches).
 
 ## Scaffold status (this commit)
 
@@ -44,10 +46,10 @@ security/DPDP, delivery phases, risks).
 | Generic table parser (+ fixture-test pattern) | ✅ `lib/edusols/parsers/tables.ts`, `tests/` |
 | API routes: captcha, login, logout, refresh, monitor, data/[kind], notices, push | ✅ `app/api/` |
 | Pages: home, `/portal` (Edusols login), `/admin` (console placeholder) | ✅ |
-| Notices targeting/validation rules, push & S3 stubs | ✅ `lib/notices.ts`, `push.ts`, `storage.ts` |
-| Docker (standalone Next.js + Postgres), Capacitor config | ✅ |
-| OTP auth, Prisma persistence for notices, FCM/APNs sending, S3 wiring, CMS UI | ⬜ Phase 1 |
-| Post-login route mapping + named parsers (student test login in hand; parent+teacher still to request) | ⬜ Phase 0 spike |
+| Notices targeting/validation rules, push & B2 stubs | ✅ `lib/notices.ts`, `push.ts`, `storage.ts` |
+| Docker (local dev only), Capacitor config; production on Cloudflare Workers + D1 | ✅ |
+| Unified app auth (username/password + email reset), Prisma persistence for notices, FCM/APNs sending, B2 wiring, CMS UI | ⬜ Phase 1 |
+| Post-login route mapping + named parsers (student test login in hand; teacher test login still to request — parents share the student login) | ⬜ Phase 0 spike |
 
 ## Run locally
 
@@ -55,7 +57,7 @@ security/DPDP, delivery phases, risks).
 npm install
 cp .env.example .env.local   # set DATABASE_URL + SESSION_ENCRYPTION_KEY
                               #   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
-docker compose up db -d       # Postgres, or point DATABASE_URL at any Postgres
+                          # DATABASE_URL above is a local SQLite file; production is Cloudflare D1
 npx prisma generate
 npx prisma migrate dev        # when Phase 1 persistence lands
 npm run dev                   # http://localhost:3000
@@ -78,7 +80,11 @@ npx cap sync
 ## Roles
 
 Principal/Admin, Office, Accountant, Teacher, Student, Parent (multi-child).
-Our layer uses OTP login; Edusols credentials establish the bridge session
-and are persisted only in the opt-in encrypted vault (risk warning in
-`/portal`; Logout clears it). Notices target school / class / section / house /
-staff / parents-of-class with read receipts and urgent acknowledgements.
+One unified app login (no OTP): username = enrollment ID or teacher ID,
+auto-generated initial password (forced change), email reset via
+Resend + Brevo. Edusols credentials are stored at onboarding in the
+encrypted account vault (risk warning shown; Logout clears it); parents
+use the student Edusols login underneath (no separate parent Edusols
+login exists). Notices are never deleted — expiry only hides them from
+the live list — and target school / class / section / house / staff /
+parents-of-class with read receipts and urgent acknowledgements.

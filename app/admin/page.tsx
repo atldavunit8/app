@@ -1,7 +1,7 @@
 export const metadata = { title: "Admin — DAV Unit-VIII" };
 
 const PHASE1 = [
-  "Auth + roles (OTP), roster sync from Edusols exports",
+  "Auth + roles (username/password, forced change, email reset), roster sync from Edusols exports",
   "Notice composer: targeting, scheduling, attachments, read/ack tracking, push",
   "Public CMS for davunit8.org pages (notices board, admissions, TCs, disclosures)",
   "Edusols spike: map post-login routes, add parsers + fixtures",

@@ -1,30 +1,12 @@
+# Local development only. Production runs on Cloudflare Workers + D1
+# (see docs/PROJECT-REPORT.md §8) — this compose file is NOT the prod deploy.
+# The database here is a throwaway local SQLite file (DATABASE_URL), matching
+# the D1/SQLite schema in prisma/schema.prisma.
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: dav
-      POSTGRES_PASSWORD: dav
-      POSTGRES_DB: davunit8
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dav -d davunit8"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
   app:
     build: .
-    depends_on:
-      db:
-        condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://dav:dav@db:5432/davunit8?schema=public
+      DATABASE_URL: file:./local.db
       SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?set in .env}
     ports:
       - "3000:3000"
-
-volumes:
-  pgdata:
