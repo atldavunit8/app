@@ -19,7 +19,9 @@ over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
      encrypted session cookies only, **passwords never stored**.
 
 Full plan: `docs/plan.md` (copy of the planning doc) · Login mechanics:
-`docs/edusols-login.md`.
+`docs/edusols-login.md` · **Detailed project report: `docs/PROJECT-REPORT.md`**
+(background, verified current-state inventory, 3-tier integration strategy,
+security/DPDP, delivery phases, risks).
 
 ## Scaffold status (this commit)
 
