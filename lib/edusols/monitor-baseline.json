@@ -1,0 +1,27 @@
+{
+  "generatedAt": "2026-12-30T08:30:45.278Z",
+  "source": "https://dav.edusols.com/ (login page, semantic markers only; rotating csrf/key/captcha values excluded)",
+  "fingerprint": "e3ef7ad601087650aa9c6747f8c2ac5cc6209bf3b3dd98c0338424dc959de051",
+  "markers": [
+    "endpoint:captcha-flat",
+    "endpoint:postLogin",
+    "endpoint:refreshcaptcha",
+    "field:cmbInstitute",
+    "field:txtCaptcha",
+    "field:username",
+    "fn:encryptLoginPassword",
+    "fn:encryptSha2LoginPassword",
+    "id:cmbInstitute",
+    "id:csrf_token",
+    "institute:DAVCSP",
+    "institute:DAVKNG",
+    "institute:DAVPPT",
+    "institute:DAVRBC",
+    "institute:DAVSCB",
+    "institute:DAVUT8",
+    "script:md5_5034.js",
+    "script:sha512.js",
+    "usertype:academics_admin",
+    "usertype:management"
+  ]
+}

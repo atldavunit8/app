@@ -13,12 +13,15 @@ over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
   Play Store / App Store (a PWA alone cannot ship to iOS). Push via
   FCM/APNs.
 - **No public Edusols API exists** (verified) — integration tiers:
-  1. Official API/SSO (vendor email drafted in `docs/vendor-email.md`)
+  1. Official API/SSO (vendor email **not possible** — archived in
+     `docs/stale/vendor-email.md`; Tier 1 only via school office if revisited)
   2. School-approved exports + deep links
-  3. Live web-session scrape (`docs/edusols-login.md`) — human-solved captcha,
-     encrypted session cookies only, **passwords never stored**.
+  3. Live web-session scrape (`docs/edusols-login.md`) — human-solved captcha;
+     **school permission obtained**, one student test login available.
+     Credentials are stored only opt-in, AES-256-GCM encrypted, with the
+     login-risk warning shown in `/portal` (never logged/plaintext).
 
-Full plan: `docs/plan.md` (copy of the planning doc) · Login mechanics:
+Original plan (superseded): `docs/stale/plan.md` · Login mechanics:
 `docs/edusols-login.md` · **Detailed project report: `docs/PROJECT-REPORT.md`**
 (background, verified current-state inventory, 3-tier integration strategy,
 security/DPDP, delivery phases, risks).
@@ -30,15 +33,17 @@ security/DPDP, delivery phases, risks).
 | Next.js 16 + TS + Tailwind + ESLint (create-next-app) | ✅ |
 | Prisma schema (users/students/notices/CMS/devices/sessions) | ✅ `prisma/schema.prisma` |
 | Edusols login math + page/captcha parsing | ✅ `lib/edusols/login.ts`, `captcha.ts` |
-| Encrypted session vault (AES-256-GCM, short TTL) | ✅ `lib/edusols/session.ts` |
+| Encrypted session + opt-in credential vault (AES-256-GCM) | ✅ `lib/edusols/session.ts` |
+| Background session keeper (probe + sliding expiry + one-captcha re-login) | ✅ `lib/edusols/keeper.ts`, `POST /api/edusols/refresh` |
+| HTML-drift watchdog (protected monitor endpoint, alerts on drift/broken only) | ✅ `GET /api/edusols/monitor`, `lib/edusols/monitor-baseline.json`, `scripts/gen-baseline.mjs` |
 | Bridge interface + read-only scrape client (post-login routes unmapped until spike) | ✅ `lib/edusols/client.ts` |
 | Generic table parser (+ fixture-test pattern) | ✅ `lib/edusols/parsers/tables.ts`, `tests/` |
-| API routes: captcha, login, data/[kind], notices, push | ✅ `app/api/` |
+| API routes: captcha, login, logout, refresh, monitor, data/[kind], notices, push | ✅ `app/api/` |
 | Pages: home, `/portal` (Edusols login), `/admin` (console placeholder) | ✅ |
 | Notices targeting/validation rules, push & S3 stubs | ✅ `lib/notices.ts`, `push.ts`, `storage.ts` |
 | Docker (standalone Next.js + Postgres), Capacitor config | ✅ |
 | OTP auth, Prisma persistence for notices, FCM/APNs sending, S3 wiring, CMS UI | ⬜ Phase 1 |
-| Post-login route mapping + named parsers (needs parent+teacher test logins) | ⬜ Phase 0 spike |
+| Post-login route mapping + named parsers (student test login in hand; parent+teacher still to request) | ⬜ Phase 0 spike |
 
 ## Run locally
 
@@ -69,6 +74,7 @@ npx cap sync
 ## Roles
 
 Principal/Admin, Office, Accountant, Teacher, Student, Parent (multi-child).
-Our layer uses OTP login; Edusols credentials are used only for the bridge
-session and never persisted. Notices target school / class / section / house /
+Our layer uses OTP login; Edusols credentials establish the bridge session
+and are persisted only in the opt-in encrypted vault (risk warning in
+`/portal`; Logout clears it). Notices target school / class / section / house /
 staff / parents-of-class with read receipts and urgent acknowledgements.

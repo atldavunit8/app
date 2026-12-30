@@ -1,7 +1,8 @@
 # Project Report — DAV Public School, Unit-VIII Super App
 
-**Status:** Scaffold complete (this repository). Phase 0 (vendor outreach +
-Edusols spike) not yet started. **Scope decision:** Unit-VIII only first;
+**Status:** Scaffold complete. **School permission obtained; one student
+test login available** for the Phase 0 spike. Vendor email is **not
+possible** — Tier 1 (official API) only via the school office if revisited. **Scope decision:** Unit-VIII only first;
 schema is multi-school-ready for later rollout to other DAV schools.
 **Date basis:** Research verified live against davunit8.org and
 dav.edusols.com. Behind-login Edusols content is explicitly marked
@@ -106,11 +107,11 @@ of these directly (§5.1).
 | # | Decision | Rationale |
 |---|---|---|
 | D1 | Unit-VIII only first, multi-school-ready schema | Prove value, then replicate; every tenant row carries `schoolCode` (default `DAVUT8`) |
-| D2 | School-approved access: vendor API/exports preferred, scrape fallback | No public API exists; permission de-risks ToS/store review |
+| D2 | School-approved access: exports preferred, Tier-3 scrape fallback — **permission obtained**; vendor email not possible | No public API exists and vendor is unreachable by email; school permission de-risks ToS/store review |
 | D3 | Android + iOS day 1 via Capacitor wrapper on hosted Next.js | One codebase ships to both stores; PWA alone cannot ship to iOS or guarantee push |
 | D4 | "Everything at once" MVP, built in internal phases, launched together after a parallel-run period | Avoids re-training users twice; phases below are build order, not launch splits |
 | D5 | Notices native to this app + DB; Edusols data read-only via bridge | Push/receipts must never depend on an Edusols session or captcha |
-| D6 | Passwords never stored; only encrypted, short-TTL session cookies | Minimises breach blast radius; re-login with fresh captcha on expiry |
+| D6 | **Opt-in** encrypted credential vault (risk warning shown) + sliding keeper sessions (24h window, 30d cap); passwords never logged/plaintext | Convenience with disclosed device-access risk; Logout clears instantly; keeper minimises logins/captcha friction |
 
 ## 5. Functional scope
 
@@ -156,9 +157,9 @@ only to establish the bridge session (§7).
 
 | Tier | Mechanism | Status |
 |---|---|---|
-| 1. Official API / SSO | Vendor-provided endpoints/keys for institute `DAVUT8` | Request drafted (`docs/vendor-email.md`); awaiting vendor reply |
+| 1. Official API / SSO | Vendor-provided endpoints/keys for institute `DAVUT8` | **Not reachable by email** (draft archived in `docs/stale/vendor-email.md`); only via school office if revisited |
 | 2. Exports + deep links | Scheduled CSV/Excel from Edusols admin synced into our DB; writes/payments deep-link to Edusols | School-approved; schema ready |
-| 3. Live scrape (fallback) | Backend-for-frontend reproduces the public web login (hashes + human captcha), then read-only HTML parsing with cache | Scaffolded (`lib/edusols/*`); post-login routes unmapped pending spike |
+| 3. Live scrape (fallback) | Backend-for-frontend reproduces the public web login (hashes + human captcha), then read-only HTML parsing with cache | Scaffolded (`lib/edusols/*`); **school permission obtained**, student test login in hand; post-login routes unmapped pending spike |
 
 Tier selection per data domain is independent: e.g. roster via export (Tier 2)
 while report cards temporarily scrape (Tier 3) is acceptable. The
@@ -177,24 +178,38 @@ Full detail in `docs/edusols-login.md`. Summary:
 
 Implemented in `lib/edusols/login.ts` + `captcha.ts`; routes
 `GET /api/edusols/captcha`, `POST /api/edusols/login`,
-`GET /api/edusols/data/{profile|fees|attendance|reportcard|timetable}`.
+`GET /api/edusols/data/{profile|fees|attendance|reportcard|timetable}`,
+`POST /api/edusols/refresh` (keeper), `POST /api/edusols/logout`,
+`GET /api/edusols/monitor` (protected watchdog).
 
 ## 7. Security & privacy
 
-- **Passwords:** in memory only for one login request (hash computation +
-  Edusols' `trim` field); never logged, persisted, or sent to analytics.
-- **Sessions:** Edusols cookie jars stored AES-256-GCM encrypted
-  (`SESSION_ENCRYPTION_KEY`, 32-byte base64), TTL ≤ 4h, httpOnly cookies;
-  expiry → fresh captcha login (`lib/edusols/session.ts`).
+- **Passwords:** never logged, never plaintext, never sent to analytics.
+  In memory for one login request (hash computation + Edusols' `trim`).
+- **Opt-in credential vault:** "Remember me" (default OFF, risk warning
+  shown in `/portal`) stores credentials AES-256-GCM encrypted
+  (`edu_credentials` httpOnly cookie, 30d; Phase 1: `EdusolsCredential`
+  DB row). Anyone with the unlocked device/browser profile could use the
+  saved login until **Logout** clears session + credentials instantly.
+- **Sessions & keeper:** Edusols cookie jars AES-256-GCM encrypted
+  (`SESSION_ENCRYPTION_KEY`), sliding 24h window capped at 30d. The keeper
+  (`lib/edusols/keeper.ts`, `POST /api/edusols/refresh`) probes upstream,
+  extends live sessions, and downgrades expiry to a one-captcha re-login
+  when credentials are remembered; transient errors change nothing.
+- **Drift monitor:** protected `GET /api/edusols/monitor` (Bearer
+  `MONITOR_TOKEN`, disabled when unset) fingerprints semantic login-page
+  markers vs. `lib/edusols/monitor-baseline.json` (rotating values excluded
+  → no reload false-positives); alerts via `ALERT_WEBHOOK_URL` only on
+  `drift`/`broken`, never on transient `unknown`.
 - **Captcha:** human-solved every login. No automation, no solving services —
   this is both an ethical line and a lockout-avoidance measure.
 - **App auth:** OTP for our layer; role-based access (admin/office/accounts/
   teacher/student/parent) enforced server-side (Phase 1).
 - **Data protection:** student data is sensitive personal data under India's
   DPDP Act — minimise collection, encrypt at rest, role-gate PII, keep an
-  access audit trail, and obtain written school permission for the bridge.
-  Store-listing review risk from scraping is mitigated by the vendor/school
-  permission letters (§9).
+  access audit trail, using the obtained school permission for the bridge.
+  Store-listing review risk from scraping is mitigated by the obtained
+  school permission (§9).
 - **Secrets:** all keys via env (`.env.example`); `.gitignore` blocks `.env*`
   except the example file.
 
@@ -220,8 +235,9 @@ S3-compatible storage for attachments/media; FCM/APNs push.
 
 **Repository layout** (this repo): `app/` routes+pages · `lib/edusols/`
 (login, captcha, client, parsers) · `lib/` (db, notices, push, storage) ·
-`prisma/` schema + `prisma.config.ts` · `docs/` (plan, login spec, vendor
-email, this report) · `tests/` fixture tests.
+`prisma/` schema + `prisma.config.ts` · `docs/` (this report, login spec;
+superseded docs in `docs/stale/`) · `scripts/` (monitor baseline generator) ·
+`tests/` fixture tests.
 
 **Data model** (`prisma/schema.prisma`): `User` (roles, OTP phone),
 `Student` + `StudentGuardian` (multi-child parents), `Notice` + `NoticeRead`
@@ -236,11 +252,12 @@ before store submission).
 
 ### Phase 0 — Permissions & spike (days, gating)
 
-1. School office sends the vendor email (`docs/vendor-email.md` →
-   contact@edusols.com): API? exports? SSO/deep links? test account?
-   permission for read-only web integration?
-2. Obtain **written school permission** + **1 parent and 1 teacher** test
-   logins.
+1. ✅ **School permission obtained.** (No vendor-email path exists — the
+   draft is archived in `docs/stale/vendor-email.md`; Tier 1 only via the
+   school office if ever revisited.)
+2. ✅ **One student test login available** (enter locally in `/portal` —
+   never share credentials in chat/tickets). Still to request: parent +
+   teacher test logins for role coverage.
 3. Two-day spike: map every post-login Edusols route; save **redacted** HTML
    fixtures (`tests/fixtures/edusols/`); write named parsers
    (`lib/edusols/parsers/`, built on the generic table parser); measure
@@ -272,7 +289,7 @@ public pages once CMS parity is reached.
 
 | Risk | Mitigation |
 |---|---|
-| Vendor refuses API and scraping permission | Tier-2 exports still deliver roster/fees views; notices + CMS value stands alone |
+| Vendor unreachable / no API; scraping contested | Tier-2 exports still deliver roster/fees views, and Tier 3 proceeds under **obtained school permission**; notices + CMS value stands alone |
 | Captcha escalates / accounts lock | Human-solved only, low login frequency (session reuse ≤4h), clear re-login UX |
 | Edusols HTML changes silently break parsers | Fixture tests, loud failures with Edusols fallback link, never return empty-as-valid data |
 | IP throttling from bridge | Cache reads, single session per user, no background polling without a live session |
@@ -284,20 +301,27 @@ public pages once CMS parity is reached.
 
 - `prisma validate` + `prisma generate` pass (Prisma 7; datasource URL moved
   to `prisma.config.ts` per Prisma 7).
-- `node --test tests/edusols-login.test.mjs` — hash formulas + login-page
-  parsing markers pass.
+- `node --test tests/edusols-login.test.mjs` — hash formulas, login-page
+  parsing, and drift-fingerprint behaviour (rotating values ignored,
+  structural drift caught) pass (4 tests).
 - `npm run lint` clean; `npm run build` succeeds (Next.js 16.5.3, Turbopack;
   standalone output). Note: Next 16 `cacheComponents` forbids
-  `runtime`/`dynamic` segment config — removed from the five API routes.
+  `runtime`/`dynamic` segment config — removed from the API routes.
+- Keeper/monitor/credential-vault routes (`refresh`, `logout`, `monitor`,
+  opt-in remembered login) compile and are wired in `/portal`; monitor
+  baseline generated live from dav.edusols.com (20 semantic markers).
 - Runtime smoke test: built server serves `/api/notices` JSON and `/portal`
   (HTTP 200).
-- Explicitly **not** yet verified: any post-login Edusols page (needs test
-  logins, Phase 0), push delivery (needs FCM/APNs credentials), Prisma
-  runtime queries (needs driver adapter + database, Phase 1).
+- Explicitly **not** yet verified: any post-login Edusols page (Phase 0
+  spike — student login in hand, exercised locally in `/portal`), keeper
+  probe against a real post-login session, push delivery (needs FCM/APNs
+  credentials), Prisma runtime queries (needs driver adapter + database,
+  Phase 1).
 
 ## 12. Open questions / assumptions
 
-1. Vendor reply on API/exports/SSO/test accounts (Phase 0, item 1).
+1. ✅ Resolved: vendor email not possible; school permission obtained
+   directly. Remaining: parent + teacher test logins (one student login in hand).
 2. Which `user_type` do parent logins use on this institute's Edusols
    (`student` assumed in the portal form; confirm in spike).
 3. Store identity: `org.davunit8.app` and production domain
@@ -314,12 +338,17 @@ public pages once CMS parity is reached.
 | `GET /api/edusols/captcha` | Fetch Edusols login page + captcha image; stash encrypted pending session | cookie only |
 | `POST /api/edusols/login` | Hash + submit login (school fixed `DAVUT8`); store encrypted session | cookie only |
 | `GET /api/edusols/data/[kind]` | Read via `EdusolsClient` (profile/fees/attendance/reportcard/timetable) | — |
+| `POST /api/edusols/refresh` | Keeper: probe upstream, slide session expiry / report needs-captcha | cookie only |
+| `POST /api/edusols/logout` | Clear session + remembered credentials from this device | — |
+| `GET /api/edusols/monitor` | Protected drift watchdog (Bearer `MONITOR_TOKEN`); alerts only on drift/broken | webhook |
 | `GET/POST /api/notices` | List/create notices (target validation) | in-memory scaffold → Prisma Phase 1 |
 | `POST /api/push` | Register device push token | stub → `Device` Phase 1 |
 
 ## Appendix B — Source documents in this repo
 
-- `docs/plan.md` — original planning document (sections 0–10).
+- `docs/stale/plan.md` — original planning document (sections 0–10),
+  superseded (see `docs/stale/README.md`).
 - `docs/edusols-login.md` — Tier-3 login specification & security policy.
-- `docs/vendor-email.md` — ready-to-send Phase 0 vendor email.
+- `docs/stale/vendor-email.md` — vendor email draft, **not sendable**
+  (vendor unreachable by email); archived for history.
 - `README.md` — run instructions, scaffold status table, store packaging.

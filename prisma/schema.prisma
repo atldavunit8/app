@@ -128,11 +128,23 @@ model Device {
   createdAt DateTime @default(now())
 }
 
-/// Encrypted Edusols session cookies per user (AES-256-GCM blob, short TTL).
-/// NEVER store Edusols passwords here or anywhere. See lib/edusols/session.ts.
+/// Encrypted Edusols session cookies per user (AES-256-GCM blob, sliding TTL
+/// via the keeper). See lib/edusols/session.ts + lib/edusols/keeper.ts.
 model EdusolsSession {
   userId       String   @id
   encryptedJar String
   expiresAt    DateTime
   updatedAt    DateTime @updatedAt
+}
+
+/// Account-linked credential vault (Phase 1, once OTP auth lands): opt-in
+/// remembered Edusols credentials as an AES-256-GCM blob with the risk
+/// warning shown in /portal. Until then the encrypted httpOnly cookie
+/// (edu_credentials, 30d) is the vault. NEVER plaintext. See
+/// lib/edusols/session.ts (StoredCredentials).
+model EdusolsCredential {
+  userId         String   @id
+  encryptedBlob  String
+  expiresAt      DateTime
+  updatedAt      DateTime @updatedAt
 }

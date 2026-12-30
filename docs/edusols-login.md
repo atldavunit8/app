@@ -4,9 +4,12 @@ Source: public JS served by `dav.edusols.com` (verified live, no credentials use
 There is **no public Edusols API, developer docs, or mobile app** — searches found none.
 This scrape is a fallback only. Preferred integration tiers, in order:
 
-1. **Official API / SSO** from the vendor (ask for it — see `docs/vendor-email.md`).
+1. **Official API / SSO** from the vendor — **not reachable by email** (the
+   vendor-email draft is archived at `docs/stale/vendor-email.md`); revisit
+   only via the school office.
 2. **School-approved exports** (CSV/Excel scheduled from Edusols admin) + deep links back to Edusols for writes/payments.
-3. **Live web-session scrape** (this document) — read-only, permission-dependent.
+3. **Live web-session scrape** (this document) — read-only. **School permission
+   has been obtained**, and one student test login is available for the spike.
 
 ## Login flow (reproduced in `lib/edusols/login.ts`)
 
@@ -34,22 +37,62 @@ This scrape is a fallback only. Preferred integration tiers, in order:
 4. Response JSON: `{dbStatus: "SUCCESS"|"FAILURE", dbMessage, redirect_url}`.
    Follow with the session cookies.
 
-## Security policy (non-negotiable)
+## Security policy (updated — school-approved, opt-in credential vault)
 
-- **Never store Edusols passwords** — not in DB, logs, or analytics. The password
-  exists only in memory during one login request to compute the two hashes.
-- Store only the resulting **session cookie jar**, encrypted AES-256-GCM
-  (`SESSION_ENCRYPTION_KEY`, 32-byte base64), TTL ≤ 4h (`lib/edusols/session.ts`).
-  On expiry the user re-logs-in with a fresh captcha.
+- **Passwords are never logged, never plaintext, never sent to analytics.**
+  They may be *stored* only in the opt-in vault below. In memory they exist
+  for one login request to compute the two hashes (+ Edusols' `trim` field).
+- **Opt-in "Remember me" (default OFF):** if the user ticks it in `/portal`,
+  username + password + user_type are stored as an AES-256-GCM encrypted
+  httpOnly cookie (`edu_credentials`, 30 days; `SESSION_ENCRYPTION_KEY`,
+  32-byte base64; `lib/edusols/session.ts`). The UI shows the risk warning
+  first: anyone with this unlocked device/browser profile could use the saved
+  login until **Logout** (`POST /api/edusols/logout` clears session +
+  credentials immediately) or 30 days pass. Phase 1 moves the blob to the
+  account-linked `EdusolsCredential` DB row once OTP auth lands.
+- **Sessions:** the Edusols session cookie jar is likewise AES-256-GCM
+  encrypted (`edu_session`, httpOnly) with a **sliding 24h window, hard cap
+  30 days from issue**. The keeper (next section) probes Edusols and extends
+  while the upstream session lives; Edusols may still kill it server-side
+  sooner — the probe detects that honestly.
 - School is always `DAVUT8` — not user-selectable.
 - All reads go through `lib/edusols/client.ts` (`EdusolsClient` interface) so a
   future API/export backend can replace the scraper without UI changes.
 - Writes (fee payment, marks/attendance entry) stay deep-linked to Edusols
   until a ledger-safe path exists. No Razorpay before that.
 
-## The 2-day spike (Phase 0, needs school permission + test accounts)
+## Session keeper & HTML-drift monitor
 
-1. Get written permission from the school + **1 parent and 1 teacher** test login.
+**Keeper** (`lib/edusols/keeper.ts`, `POST /api/edusols/refresh` — call on
+portal mount / app foreground): probes the upstream session.
+`alive` → slide our expiry forward (cap 30d from issue) · `needs-captcha` →
+upstream died but credentials remembered: UI shows one captcha and re-logs-in
+via `{captcha, useStoredCredentials:true}` (no password re-typing) ·
+`expired` → full login · `unknown` (network/5xx) → change nothing.
+A fresh login always needs a human captcha — the keeper never fakes one.
+
+**Monitor** (`GET /api/edusols/monitor`, watchdog for HTML changes):
+- **Protected:** `Authorization: Bearer <MONITOR_TOKEN>` (env; timing-safe
+  compare). Unset token → 503 disabled; wrong token → 401. Point an external
+  cron at it every 15–60 min.
+- Compares **semantic markers only** (field/id names, institute codes,
+  endpoints, hash-function names — `extractLoginMarkers` in
+  `lib/edusols/login.ts`) against `lib/edusols/monitor-baseline.json`.
+  Rotating CSRF/key/captcha values are excluded, so reloads cannot
+  false-positive.
+- `ok` fingerprint match → no alert · `drift` fingerprint changed but all
+  REQUIRED markers present → alert "review" · `broken` a required marker
+  gone → alert "rebuild needed" · `unknown` network/5xx/empty → **no alert**
+  (transient failures never page anyone).
+- Alerts via `lib/notify.ts` → `ALERT_WEBHOOK_URL` (email/chat relay).
+  After a reviewed benign change: `node scripts/gen-baseline.mjs` and commit
+  the new baseline.
+
+## The 2-day spike (Phase 0 — permission obtained, student test login in hand)
+
+1. ✅ School permission obtained. ✅ One **student** test login available
+   (enter it locally in `/portal` — never share it in chat/tickets).
+   Still to request from school: parent + teacher test logins.
 2. Log in via this scaffold, map every post-login route (profile, fees,
    attendance, report card, timetable, notices, calendar).
 3. Save **redacted** HTML fixtures under `tests/fixtures/edusols/` (fake names/amounts).
@@ -62,11 +105,13 @@ fallback URL rather than returning empty/wrong data.
 
 ## Risks
 
-Captcha escalation/lockout, silent HTML changes breaking parsers (mitigate:
-fixture tests + loud failures), IP throttling, no background refresh without a
-live session (notices are native to us, so push never depends on Edusols),
-vendor ToS / store review (a permission letter de-risks both), DPDP Act duties
-for student data.
+Captcha escalation/lockout (mitigated by keeper session reuse — far fewer
+logins), silent HTML changes breaking parsers (mitigated by the drift monitor
+above + fixture tests + loud failures), IP throttling, upstream session expiry
+the keeper cannot override (falls back to one-captcha re-login; notices are
+native to us, so push never depends on Edusols), store review (school
+permission obtained de-risks it), DPDP Act duties for student data, and the
+disclosed device-access risk of the opt-in credential vault (§Security).
 
 ## Public credential conventions (do not rely on these)
 

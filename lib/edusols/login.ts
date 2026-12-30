@@ -8,7 +8,8 @@ import { createHash } from "node:crypto";
  *  - inline script:  POST /postLogin (FormData), GET /refreshcaptcha,
  *                    GET /captcha/flat?<token>; the `key` (md5keystring) and the
  *                    CSRF token ROTATE per page load — always parse them fresh.
- * See docs/edusols-login.md. Never log or persist the plaintext password.
+ * See docs/edusols-login.md. Never log the password; it is persisted only
+ * inside the opt-in AES-256-GCM credential vault (lib/edusols/session.ts).
  */
 
 export const EDUSOLS_BASE = "https://dav.edusols.com";
@@ -70,6 +71,71 @@ export function parseLoginPage(html: string): LoginPageInfo {
     captchaImageUrl: captcha ? captcha[1] : null,
   };
 }
+
+/**
+ * Semantic markers of the login page for drift monitoring (monitor endpoint).
+ * Rotating values (CSRF token, md5keystring, captcha token) are EXCLUDED so
+ * the fingerprint is stable across page loads; only structure/names/endpoints
+ * count. Keep in sync with scripts/gen-baseline.mjs.
+ */
+export function extractLoginMarkers(html: string): string[] {
+  const markers = new Set<string>();
+  const fields = [
+    "user_type", "cmbInstitute", "username", "encp", "secret_salt",
+    "txtCaptcha", "_token", "trim", "dob",
+  ];
+  for (const f of fields) {
+    if (html.includes(`name="${f}"`) || html.includes(`name='${f}'`)) {
+      markers.add(`field:${f}`);
+    }
+  }
+  if (/id=["']cmbInstitute["']/.test(html)) markers.add("id:cmbInstitute");
+  if (/id=["']csrf_token["']/.test(html)) markers.add("id:csrf_token");
+  const select = html.match(/<select[^>]*id=["']cmbInstitute["'][\s\S]*?<\/select>/i);
+  if (select) {
+    for (const m of select[0].matchAll(
+      /<option[^>]*value=["']([^"']*)["']/gi,
+    )) {
+      if (m[1]) markers.add(`institute:${m[1]}`);
+    }
+  }
+  for (const t of ["academics_admin", "management"]) {
+    if (html.includes(`"${t}"`) || html.includes(`'${t}'`)) {
+      markers.add(`usertype:${t}`);
+    }
+  }
+  for (const m of html.matchAll(/src=["']([^"']+)["']/gi)) {
+    const base = m[1].split("?")[0].split("/").pop()?.toLowerCase() ?? "";
+    if (base.includes("md5") || base.includes("sha512")) {
+      markers.add(`script:${base}`);
+    }
+  }
+  if (html.includes("/postLogin")) markers.add("endpoint:postLogin");
+  if (html.includes("/refreshcaptcha")) markers.add("endpoint:refreshcaptcha");
+  if (html.includes("/captcha/flat")) markers.add("endpoint:captcha-flat");
+  if (html.includes("encryptLoginPassword")) markers.add("fn:encryptLoginPassword");
+  if (html.includes("encryptSha2LoginPassword")) markers.add("fn:encryptSha2LoginPassword");
+  return [...markers].sort();
+}
+
+export function fingerprintMarkers(markers: string[]): string {
+  return createHash("sha256")
+    .update([...markers].sort().join("\n"))
+    .digest("hex");
+}
+
+/** Markers whose absence means the login flow itself is broken (not just drift). */
+export const REQUIRED_LOGIN_MARKERS = [
+  "institute:DAVUT8",
+  "id:cmbInstitute",
+  "id:csrf_token",
+  "field:username",
+  "field:txtCaptcha",
+  "endpoint:postLogin",
+  "endpoint:captcha-flat",
+  "fn:encryptLoginPassword",
+  "fn:encryptSha2LoginPassword",
+] as const;
 
 /** Merge a Set-Cookie header value into a simple cookie jar string. */
 export function mergeCookies(jar: string, setCookie: string | null): string {

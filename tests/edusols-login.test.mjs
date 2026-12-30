@@ -32,3 +32,27 @@ test("login page parsing markers", () => {
   assert.match(html, /md5keystring\s*=\s*["']([^"']+)["']/);
   assert.match(html, /value=["']DAVUT8["']/);
 });
+
+// Drift-monitor fingerprint: uses the REAL extractor (scripts/gen-baseline.mjs,
+// kept in sync with lib/edusols/login.ts). Rotating csrf/key/captcha values
+// must NOT change the fingerprint (no false positives); a removed institute
+// or endpoint MUST (drift/broken detection).
+test("monitor fingerprint ignores rotating values, catches structural drift", async () => {
+  const { extractMarkers, fingerprint } = await import("../scripts/gen-baseline.mjs");
+  const page = (csrf, key, cap) => `
+    <input type="hidden" id="csrf_token" value="${csrf}">
+    <input name="username"><input name="txtCaptcha">
+    <select id="cmbInstitute"><option value="DAVUT8">Unit-VIII</option><option value="DAVKNG">KNG</option></select>
+    <img src="/captcha/flat?t=${cap}">
+    <script src="/js/md5_5034.js"></script><script src="/js/sha512.js"></script>
+    <script>var md5keystring="${key}"; fetch("/postLogin"); fetch("/refreshcaptcha");
+    encryptLoginPassword(); encryptSha2LoginPassword();</script>`;
+  const a = fingerprint(extractMarkers(page("tok1", "key1", "c1")));
+  const b = fingerprint(extractMarkers(page("tok2", "key2", "c2")));
+  assert.equal(a, b, "rotating values must not affect fingerprint");
+  const drifted = fingerprint(extractMarkers(page("tok1", "key1", "c1").replace("DAVUT8", "DAVXXX")));
+  assert.notEqual(a, drifted, "removed/renamed institute must change fingerprint");
+  const markers = extractMarkers(page("t", "k", "c"));
+  assert.ok(markers.includes("institute:DAVUT8"));
+  assert.ok(!markers.some((m) => m.includes("tok1") || m.includes("key1")));
+});
