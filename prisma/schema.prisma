@@ -1,0 +1,138 @@
+// DAV Unit-VIII super app — initial schema (scaffold).
+// School-approved Edusols exports are the seed source; Edusols stays the
+// system of record for fees/marks/attendance until an API path exists.
+// Multi-school-ready: every tenant row carries schoolCode (default DAVUT8).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // Prisma 7: connection URL lives in prisma.config.ts (datasource.url),
+  // not in the schema file.
+}
+
+enum Role {
+  ADMIN
+  OFFICE
+  ACCOUNTANT
+  TEACHER
+  STUDENT
+  PARENT
+}
+
+enum NoticeAudience {
+  SCHOOL
+  CLASS
+  SECTION
+  HOUSE
+  STAFF
+  PARENTS_OF_CLASS
+}
+
+model User {
+  id          String   @id @default(cuid())
+  schoolCode  String   @default("DAVUT8")
+  phone       String   @unique // OTP login for OUR layer (not Edusols password)
+  name        String
+  role        Role
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  students    StudentGuardian[]
+  noticesSent Notice[] @relation("NoticeAuthor")
+  devices     Device[]
+
+  @@index([schoolCode, role])
+}
+
+model Student {
+  id           String   @id @default(cuid())
+  schoolCode   String   @default("DAVUT8")
+  admissionNo  String   @unique // Edusols username for parents
+  name         String
+  className    String   // e.g. "VIII"
+  section      String?
+  house        String?
+  edusolsRef   String? // opaque id from export/API sync, when available
+  guardians    StudentGuardian[]
+  noticeReads  NoticeRead[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([schoolCode, className, section])
+}
+
+model StudentGuardian {
+  studentId String
+  userId    String
+  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([studentId, userId])
+}
+
+model Notice {
+  id          String         @id @default(cuid())
+  schoolCode  String         @default("DAVUT8")
+  title       String
+  body        String
+  attachmentUrl String?
+  priority    String         @default("normal") // normal | urgent (urgent = ack required)
+  audience    NoticeAudience
+  className   String?
+  section     String?
+  house       String?
+  expiresAt   DateTime?
+  scheduledAt DateTime?
+  sentAt      DateTime?
+  authorId    String
+  author      User           @relation("NoticeAuthor", fields: [authorId], references: [id])
+  reads       NoticeRead[]
+  createdAt   DateTime       @default(now())
+
+  @@index([schoolCode, audience, className, section])
+}
+
+model NoticeRead {
+  id        String   @id @default(cuid())
+  noticeId  String
+  studentId String?
+  userId    String?
+  readAt    DateTime @default(now())
+  ackedAt   DateTime?
+  notice    Notice   @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  student   Student? @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, studentId])
+  @@unique([noticeId, userId])
+}
+
+model CmsPage {
+  id          String   @id @default(cuid())
+  schoolCode  String   @default("DAVUT8")
+  slug        String   @unique
+  title       String
+  body        String   // markdown/HTML from admin editor
+  published   Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+model Device {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform  String   // android | ios | web
+  pushToken String   @unique
+  createdAt DateTime @default(now())
+}
+
+/// Encrypted Edusols session cookies per user (AES-256-GCM blob, short TTL).
+/// NEVER store Edusols passwords here or anywhere. See lib/edusols/session.ts.
+model EdusolsSession {
+  userId       String   @id
+  encryptedJar String
+  expiresAt    DateTime
+  updatedAt    DateTime @updatedAt
+}
