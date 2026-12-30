@@ -12,6 +12,10 @@ over Edusols data, and (via CMS) replicates the `davunit8.org` public website.
 - **Platforms day 1:** hosted Next.js web app wrapped with Capacitor for the
   Play Store / App Store (a PWA alone cannot ship to iOS). Push via
   FCM/APNs.
+- **Domain control:** we control **`atldavunit8.org`** — production app at
+  **`app.atldavunit8.org`**. `davunit8.org` is **not controlled by this
+  project** (existing school site; outbound reference/link only — never
+  assume hosting, redirects, or identity from it).
 - **No public Edusols API exists** (verified) — integration tiers:
   1. Official API/SSO (vendor email **not possible** — archived in
      `docs/stale/vendor-email.md`; Tier 1 only via school office if revisited)
@@ -63,13 +67,13 @@ Verify: `npm run lint && npm run build && node --test tests/edusols-login.test.m
 
 ```bash
 npm run build
-npx cap add android   # appId org.davunit8.app (confirm with school first)
+npx cap add android   # appId org.atldavunit8.app (confirm with school first)
 npx cap add ios
 npx cap sync
 ```
 
 `capacitor.config.ts` points the shell at the production deployment
-(`https://app.davunit8.org`) so browser and app behave identically.
+(`https://app.atldavunit8.org`) so browser and app behave identically.
 
 ## Roles
 

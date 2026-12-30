@@ -16,7 +16,8 @@ The school runs two systems today, neither of which serves parents well on a
 phone:
 
 - **davunit8.org** — a static public website (notice board, admissions, TCs,
-  disclosures, gallery, PDF sprawl).
+  disclosures, gallery, PDF sprawl). **Not controlled by this project** —
+  outbound reference only (see domain note in §2.1).
 - **dav.edusols.com** (Edusols ERP) — the system of record for students,
   fees, attendance, marks and staff, behind a desktop-era PHP login with a
   captcha and **no public API**.
@@ -44,7 +45,13 @@ end and communication layer, not a rip-and-replace migration.
 
 ## 2. Background — what exists today (verified)
 
-### 2.1 davunit8.org (public website)
+### 2.1 davunit8.org (public website — NOT controlled by this project)
+
+> **Domain control:** this project controls **`atldavunit8.org`**; the app
+> is deployed at **`app.atldavunit8.org`**. `davunit8.org` belongs to the
+> existing school website and is **not controlled by us** — inventory it as
+> the replication source and link to it outbound, but never assume hosting,
+> DNS, redirects, or identity from it.
 
 Inventoried in full during planning. Contains: dated notice board;
 banners/achievements and Class X/XII result highlights; About / Principal's
@@ -245,8 +252,9 @@ superseded docs in `docs/stale/`) · `scripts/` (monitor baseline generator) ·
 (encrypted jars). Validated with `prisma validate` in the scaffold.
 
 **Build/run:** `docker-compose.yml` (Postgres + app), standalone
-`Dockerfile`, `capacitor.config.ts` (`org.davunit8.app` — confirm with school
-before store submission).
+`Dockerfile`, `capacitor.config.ts` (`org.atldavunit8.app` on the controlled
+domain `atldavunit8.org` — confirm branding with school before store
+submission).
 
 ## 9. Delivery plan
 
@@ -282,8 +290,10 @@ calendar/timetable; homework circulars.
 Capacitor `android/` + `ios/` projects, store listings/screenshots/privacy
 labels, internal testing tracks; **parallel run** — notices go to both
 WhatsApp and app for one term-segment; office announces app as official;
-WhatsApp groups retired to emergency-only; davunit8.org redirects to app
-public pages once CMS parity is reached.
+WhatsApp groups retired to emergency-only; public pages are served from the
+controlled domain (`atldavunit8.org` / `app.atldavunit8.org`) once CMS parity
+is reached. davunit8.org is **not controlled by this project**, so no
+redirect from it can be assumed — it remains an outbound reference only.
 
 ## 10. Risks & mitigations
 
@@ -324,9 +334,12 @@ public pages once CMS parity is reached.
    directly. Remaining: parent + teacher test logins (one student login in hand).
 2. Which `user_type` do parent logins use on this institute's Edusols
    (`student` assumed in the portal form; confirm in spike).
-3. Store identity: `org.davunit8.app` and production domain
-   `app.davunit8.org` are placeholders — confirm with the school.
-4. Hosting provider and domain ownership for production (assumed school IT).
+3. Store identity: appId `org.atldavunit8.app`, production domain
+   `app.atldavunit8.org` (controlled domain `atldavunit8.org`) — confirm
+   final branding with the school. `davunit8.org` is not controlled by
+   this project and must not be assumed for hosting/redirects.
+4. Hosting provider for `app.atldavunit8.org` (domain control confirmed;
+   hosting TBD).
 5. OTP provider for app login (env hooks stubbed: `OTP_TWILIO_*`).
 6. Whether fee payment may ever move in-app (only via a ledger-safe vendor
    path; Razorpay env stubbed, disabled until then).
